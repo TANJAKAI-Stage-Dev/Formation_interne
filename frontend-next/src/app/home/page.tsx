@@ -6,23 +6,25 @@ import {
   Card,
   CardHeader,
   CardContent,
-  CardTitle
+  CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import Sidebar from "@/components/ui/sidebar";
-import Topbar from "@/components/ui/Topbar"; 
+import Topbar from "@/components/ui/Topbar";
 import { motion, AnimatePresence } from "framer-motion";
 
 export default function HomePage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
 
+  // Gestion du chargement (effet de skeleton)
   useEffect(() => {
     const timer = setTimeout(() => setLoading(false), 1000);
     return () => clearTimeout(timer);
   }, []);
 
+  // Fonction de déconnexion
   const handleLogout = () => {
     router.push("/login");
   };
@@ -34,11 +36,12 @@ export default function HomePage() {
 
       {/* Contenu principal */}
       <div className="flex-1 flex flex-col">
-        <Topbar /> 
+        <Topbar />
 
         <main className="flex-1 p-8 overflow-y-auto">
           <AnimatePresence mode="wait">
             {loading ? (
+              // 🦴 Skeleton (chargement)
               <motion.div
                 key="skeleton"
                 initial={{ opacity: 0 }}
@@ -57,6 +60,7 @@ export default function HomePage() {
                 ))}
               </motion.div>
             ) : (
+              // ✅ Contenu principal après chargement
               <motion.div
                 key="content"
                 initial={{ opacity: 0, y: 10 }}
@@ -66,7 +70,7 @@ export default function HomePage() {
                 className="grid grid-cols-1 md:grid-cols-3 gap-6"
               >
                 {/* ----------- Carte 1 : Formations suivies ----------- */}
-                <Card className="shadow-md">
+                <Card className="shadow-md bg-white dark:bg-slate-900">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <span>📚 Formations suivies</span>
@@ -83,7 +87,7 @@ export default function HomePage() {
                 </Card>
 
                 {/* ----------- Carte 2 : Compétences validées ----------- */}
-                <Card className="shadow-md">
+                <Card className="shadow-md bg-white dark:bg-slate-900">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <span>🎯 Compétences validées</span>
@@ -102,7 +106,7 @@ export default function HomePage() {
                 </Card>
 
                 {/* ----------- Carte 3 : Sessions à venir ----------- */}
-                <Card className="shadow-md">
+                <Card className="shadow-md bg-white dark:bg-slate-900">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <span>🧠 Sessions à venir</span>

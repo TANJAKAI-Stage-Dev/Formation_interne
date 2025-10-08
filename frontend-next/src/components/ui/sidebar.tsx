@@ -14,19 +14,24 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useUserStore } from "@/store/userStore"; // ✅ Import du store Zustand
+import { useUserStore } from "@/store/userStore";
 
-export default function Sidebar() {
+// ✅ Définition du type des props
+interface SidebarProps {
+  onLogout?: () => void; // facultatif mais typé
+}
+
+export default function Sidebar({ onLogout }: SidebarProps) {
   const [open, setOpen] = useState(true);
   const router = useRouter();
-  const { logout } = useUserStore(); // ✅ récupération de la fonction logout
+  const { logout } = useUserStore();
 
   const handleLogout = () => {
-    logout(); // Efface les infos utilisateur dans Zustand
-    router.push("/login"); // Redirige vers la page de connexion
+    logout(); // efface l’état utilisateur
+    if (onLogout) onLogout(); // appelle la fonction parent si fournie
+    router.push("/login"); // redirige vers login
   };
-
-  // --- Menu items ---
+  
   const menuItems = [
     { name: "Dashboard", icon: <LayoutDashboard size={20} />, path: "/home" },
     { name: "Formations", icon: <BookOpen size={20} />, path: "/formations" },
