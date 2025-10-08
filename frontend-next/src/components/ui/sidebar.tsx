@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   LayoutDashboard,
@@ -13,9 +14,17 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useUserStore } from "@/store/userStore"; // ✅ Import du store Zustand
 
-export default function Sidebar({ onLogout }: { onLogout: () => void }) {
+export default function Sidebar() {
   const [open, setOpen] = useState(true);
+  const router = useRouter();
+  const { logout } = useUserStore(); // ✅ récupération de la fonction logout
+
+  const handleLogout = () => {
+    logout(); // Efface les infos utilisateur dans Zustand
+    router.push("/login"); // Redirige vers la page de connexion
+  };
 
   // --- Menu items ---
   const menuItems = [
@@ -64,7 +73,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
       {/* Logout */}
       <div className="mt-auto">
         <Button
-          onClick={onLogout}
+          onClick={handleLogout}
           variant="destructive"
           className="w-full flex items-center justify-center gap-2"
         >
