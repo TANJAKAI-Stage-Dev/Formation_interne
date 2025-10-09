@@ -1,5 +1,6 @@
-# Ignorer le dossier frontend inutilisé
-../frontend/
+# Ignorer les fichiers Node.js hors du projet principal
+../package-lock.json
+../node_modules/
 
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
