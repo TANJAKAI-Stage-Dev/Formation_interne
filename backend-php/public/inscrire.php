@@ -1,6 +1,9 @@
 <?php
 session_start();
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../api/create_notification.php';
+require_once __DIR__ . '/../api/send_email.php';
+
 $conn = getConnection();
 
 // 🔒 Vérifie que l'utilisateur est connecté
@@ -9,70 +12,67 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 
-$userId = (int)$_SESSION['user_id'];
+$userId      = (int)$_SESSION['user_id'];
 $formationId = isset($_POST['formation_id']) ? (int)$_POST['formation_id'] : 0;
 
 // 🧩 Vérification basique
 if ($formationId <= 0) {
-    header("Location: formations.php?msg=❌ Formation invalide.");
+    header("Location: formations.php?msg=" . urlencode("❌ Formation invalide."));
     exit;
 }
 
-// 🔍 Vérifie que la formation existe et est active
-$stmt = $conn->prepare("SELECT * FROM formations WHERE id = ? AND statut = 'active'");
+// 🔍 Vérifie que la formation existe
+$stmt = $conn->prepare("SELECT * FROM formations WHERE id=? AND statut='active'");
 $stmt->execute([$formationId]);
 $formation = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$formation) {
-    header("Location: formations.php?msg=⚠️ Cette formation n'est pas disponible ou est inactive.");
+    header("Location: formations.php?msg=" . urlencode("⚠️ Formation inactive ou inexistante."));
     exit;
 }
 
-// 🛑 Vérifie si l'utilisateur est déjà inscrit
-$check = $conn->prepare("SELECT COUNT(*) FROM inscriptions WHERE user_id = ? AND formation_id = ?");
+// 🔍 Vérifie si déjà inscrit
+$check = $conn->prepare("SELECT COUNT(*) FROM inscriptions WHERE user_id=? AND formation_id=?");
 $check->execute([$userId, $formationId]);
+
 if ($check->fetchColumn() > 0) {
-    header("Location: formations.php?msg=ℹ️ Vous êtes déjà inscrit à cette formation !");
+    header("Location: formations.php?msg=" . urlencode("ℹ️ Vous êtes déjà inscrit."));
     exit;
 }
 
-// 📝 Enregistre l’inscription avec la date
+// 📝 Inscription
 $stmt = $conn->prepare("INSERT INTO inscriptions (user_id, formation_id, date_inscription) VALUES (?, ?, NOW())");
 $stmt->execute([$userId, $formationId]);
 
-// 🔔 Notifications
-if (!empty($formation)) {
-    $titre = htmlspecialchars($formation['titre']);
-    $formateur = htmlspecialchars($formation['formateur'] ?? 'un formateur');
+// 🔍 Récup email utilisateur
+$stUser = $conn->prepare("SELECT email FROM users WHERE id=?");
+$stUser->execute([$userId]);
+$emailUser = $stUser->fetchColumn();
 
-    // 🧑‍🎓 Notification pour l'apprenant
-    $notifApprenant = $conn->prepare("
-        INSERT INTO notifications (user_id, type, canal, contenu, statut)
-        VALUES (?, 'inscription', 'mail', ?, 'non_lu')
-    ");
-    $notifApprenant->execute([$userId, "✅ Vous êtes inscrit à la formation « $titre » animée par $formateur."]);
+// 🔔 Création du message
+$titre     = $formation['titre'];
+$formateur = $formation['formateur'] ?? "un formateur";
 
-    // 👨‍🏫 Notification pour le formateur (si formateur existe)
-    if (!empty($formation['formateur_id'])) {
-        $notifFormateur = $conn->prepare("
-            INSERT INTO notifications (user_id, type, canal, contenu, statut)
-            VALUES (?, 'nouvelle_inscription', 'plateforme', ?, 'non_lu')
-        ");
-        $messageFormateur = "📥 Un nouvel apprenant s'est inscrit à votre formation « $titre ».";
-        $notifFormateur->execute([$formation['formateur_id'], $messageFormateur]);
-    }
+$msg = "Vous êtes inscrit(e) à la formation « $titre » animée par $formateur.";
 
-    // 🧑‍💼 Notification pour l’administrateur (ID fixe ou récupéré)
-    $adminId = 1; // à adapter selon ton système d’authentification admin
-    $notifAdmin = $conn->prepare("
-        INSERT INTO notifications (user_id, type, canal, contenu, statut)
-        VALUES (?, 'suivi', 'plateforme', ?, 'non_lu')
-    ");
-    $messageAdmin = "👀 Nouvel inscrit à la formation « $titre » animée par $formateur.";
-    $notifAdmin->execute([$adminId, $messageAdmin]);
+// 🔔 Notification interne
+sendNotification($conn, $userId, "inscription", $msg, "plateforme");
+
+// 📧 Email
+if (!empty($emailUser)) {
+    sendMailNotification($emailUser, "Inscription confirmée", $msg);
 }
 
-// ✅ Redirection finale
-header("Location: formations.php?msg=✅ Inscription réussie à la formation « " . urlencode($formation['titre']) . " » !");
+// 🔔 Notification pour formateur (si formateur_id existe)
+if (!empty($formation['formateur_id'])) {
+    $msg2 = "📥 Un nouvel apprenant s'est inscrit à votre formation « $titre ».";
+    sendNotification($conn, (int)$formation['formateur_id'], "nouvelle_inscription", $msg2, "plateforme");
+}
+
+// 🔔 Notification Admin
+sendNotification($conn, 1, "suivi", "👀 Nouvel inscrit à la formation « $titre ».", "plateforme");
+
+// Redirect
+header("Location: formations.php?msg=" . urlencode("✅ Inscription réussie !"));
 exit;
 ?>

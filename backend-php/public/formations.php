@@ -1,6 +1,8 @@
 <?php
 session_start();
 require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../api/create_notification.php';
+require_once __DIR__ . '/../api/send_email.php';
 $conn = getConnection();
 
 // 🔒 Vérification session
@@ -13,16 +15,6 @@ $role = $_SESSION['role'] ?? 'apprenant';
 $userId = (int)($_SESSION['user_id'] ?? 0);
 $message = "";
 $isManager = in_array($role, ['admin', 'formateur'], true);
-
-// 📩 Fonction notification
-function sendNotification($conn, $user_id, $type, $contenu, $canal = 'mail') {
-    $stmt = $conn->prepare("
-        INSERT INTO notifications (user_id, type, canal, contenu, statut)
-        VALUES (?, ?, ?, ?, 'non_lu')
-    ");
-    $stmt->execute([$user_id, $type, $canal, $contenu]);
-}
-
 $uploadDirFS   = __DIR__ . '/../../uploads/formations/';
 $uploadBaseURL = '../../uploads/formations/';
 if (!is_dir($uploadDirFS)) {
@@ -49,58 +41,16 @@ function uploadSupportFile($file, $uploadDirFS, &$errorMsg) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isManager) {
 
     // ---- AJOUT ----
-    if (isset($_POST['add'])) {
-        $errorMsg = '';
-        $supportName = uploadSupportFile($_FILES['support'] ?? [], $uploadDirFS, $errorMsg);
+if (isset($_POST['add'])) {
+    $errorMsg = '';
+    $supportName = uploadSupportFile($_FILES['support'] ?? [], $uploadDirFS, $errorMsg);
 
-        if ($supportName === false) {
-            $message = $errorMsg;
-        } else {
-            // 🆕 Ajout du champ role_cible
-            $stmt = $conn->prepare("
-                INSERT INTO formations (titre, formateur, date_debut, date_fin, statut, description, support, role_cible)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ");
-            $stmt->execute([
-                $_POST['titre'],
-                $_POST['formateur'],
-                $_POST['date_debut'],
-                $_POST['date_fin'],
-                $_POST['statut'],
-                $_POST['description'] ?? '',
-                $supportName ?? null,
-                $_POST['role_cible'] ?? 'tous' // 🆕
-            ]);
-
-            $message = "✅ Formation ajoutée avec succès.";
-        }
-    }
-
-    // ---- MODIFICATION ----
-    elseif (isset($_POST['update'])) {
-        $id = (int)$_POST['id'];
-        $stOld = $conn->prepare("SELECT support FROM formations WHERE id = ?");
-        $stOld->execute([$id]);
-        $oldFile = $stOld->fetchColumn();
-
-        $errorMsg = '';
-        $newFileName = $oldFile;
-
-        if (!empty($_FILES['support']['name'])) {
-            $tmpName = uploadSupportFile($_FILES['support'], $uploadDirFS, $errorMsg);
-            if ($tmpName === false) {
-                $message = $errorMsg;
-            } else {
-                if ($oldFile && file_exists($uploadDirFS . $oldFile)) @unlink($uploadDirFS . $oldFile);
-                $newFileName = $tmpName;
-            }
-        }
-
-        // 🆕 Ajout du champ role_cible aussi dans la mise à jour
+    if ($supportName === false) {
+        $message = $errorMsg;
+    } else {
         $stmt = $conn->prepare("
-            UPDATE formations
-               SET titre=?, formateur=?, date_debut=?, date_fin=?, statut=?, description=?, support=?, role_cible=?
-             WHERE id=?
+            INSERT INTO formations (titre, formateur, formateur_id, date_debut, date_fin, statut, description, support, role_cible)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $stmt->execute([
             $_POST['titre'],
@@ -109,25 +59,134 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $isManager) {
             $_POST['date_fin'],
             $_POST['statut'],
             $_POST['description'] ?? '',
-            $newFileName,
-            $_POST['role_cible'] ?? 'tous', // 🆕
-            $id
+            $supportName ?? null,
+            $_POST['role_cible'] ?? 'tous'
         ]);
 
-        if (!$message) $message = "✅ Formation mise à jour avec succès.";
+        // 🔔 Notifications automatiques
+        $titre = $_POST['titre'];
+        $formateur = $_POST['formateur'];
+        $formateur_id = $_POST['formateur_id'];
+
+        $users = $conn->query("SELECT id, email FROM users WHERE role='apprenant'")->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($users as $u) {
+            $msg = "Nouvelle formation disponible : « $titre » animée par $formateur.";
+
+            sendNotification($conn, $u['id'], "formation", $msg);
+            sendMailNotification($u['email'], "Nouvelle formation disponible", $msg);
+        }
+        // 🔔 Notifier le formateur
+if (!empty($formateur_id)) {
+    sendNotification($conn, $formateur_id, "formation", $msg);
+    
+    // Récupère email formateur
+    $s = $conn->prepare("SELECT email FROM users WHERE id=?");
+    $s->execute([$formateur_id]);
+    $emailFormateur = $s->fetchColumn();
+
+    if ($emailFormateur) {
+        sendMailNotification($emailFormateur, "Nouvelle formation vous concernant", $msg);
+    }
+}
+
+        $message = "✅ Formation ajoutée avec succès.";
+    }
+}
+
+
+    // ---- MODIFICATION ----
+    // ---- MODIFICATION ----
+elseif (isset($_POST['update'])) {
+    $id = (int)$_POST['id'];
+
+    // Ancien support
+    $stOld = $conn->prepare("SELECT support FROM formations WHERE id = ?");
+    $stOld->execute([$id]);
+    $oldFile = $stOld->fetchColumn();
+
+    $errorMsg = '';
+    $newFileName = $oldFile;
+
+    // Nouveau support ??
+    if (!empty($_FILES['support']['name'])) {
+        $tmpName = uploadSupportFile($_FILES['support'], $uploadDirFS, $errorMsg);
+        if ($tmpName === false) {
+            $message = $errorMsg;
+        } else {
+            if ($oldFile && file_exists($uploadDirFS . $oldFile)) @unlink($uploadDirFS . $oldFile);
+            $newFileName = $tmpName;
+        }
     }
 
-    // ---- SUPPRESSION ----
-    elseif (isset($_POST['delete'])) {
-        $id = (int)$_POST['id'];
-        $stOld = $conn->prepare("SELECT support FROM formations WHERE id = ?");
-        $stOld->execute([$id]);
-        $oldFile = $stOld->fetchColumn();
-        if ($oldFile && file_exists($uploadDirFS . $oldFile)) @unlink($uploadDirFS . $oldFile);
-        $stmt = $conn->prepare("DELETE FROM formations WHERE id=?");
-        $stmt->execute([$id]);
-        $message = "🗑️ Formation supprimée.";
+    // 🔔 Notification modification
+    $titre = $_POST['titre'];
+    $formateur = $_POST['formateur'];
+    $msg = "La formation « $titre » animée par $formateur a été mise à jour.";
+
+    $users = $conn->query("SELECT id, email FROM users WHERE role='apprenant'")->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($users as $u) {
+        sendNotification($conn, $u['id'], "modification", $msg);
+        sendMailNotification($u['email'], "Formation mise à jour", $msg);
     }
+
+    // UPDATE
+    $stmt = $conn->prepare("
+        UPDATE formations
+           SET titre=?, formateur=?, date_debut=?, date_fin=?, statut=?, description=?, support=?, role_cible=?
+         WHERE id=?
+    ");
+    $stmt->execute([
+        $_POST['titre'],
+        $_POST['formateur'],
+        $_POST['date_debut'],
+        $_POST['date_fin'],
+        $_POST['statut'],
+        $_POST['description'] ?? '',
+        $newFileName,
+        $_POST['role_cible'] ?? 'tous',
+        $id
+    ]);
+
+    if (!$message) $message = "✅ Formation mise à jour avec succès.";
+}
+
+
+    // ---- SUPPRESSION ----
+    // ---- SUPPRESSION ----
+elseif (isset($_POST['delete'])) {
+    $id = (int)$_POST['id'];
+
+    // Infos avant suppression
+    $stInfo = $conn->prepare("SELECT titre, formateur, support FROM formations WHERE id=?");
+    $stInfo->execute([$id]);
+    $old = $stInfo->fetch();
+
+    $titre = $old['titre'];
+    $formateur = $old['formateur'];
+
+    // 🔔 Notification suppression
+    $msg = "La formation « $titre » animée par $formateur a été supprimée.";
+
+    $users = $conn->query("SELECT id, email FROM users WHERE role='apprenant'")->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($users as $u) {
+        sendNotification($conn, $u['id'], "suppression", $msg);
+        sendMailNotification($u['email'], "Formation supprimée", $msg);
+    }
+
+    // Suppression du fichier support
+    if ($old['support'] && file_exists($uploadDirFS . $old['support'])) {
+        @unlink($uploadDirFS . $old['support']);
+    }
+
+    // Suppression DB
+    $stmt = $conn->prepare("DELETE FROM formations WHERE id=?");
+    $stmt->execute([$id]);
+
+    $message = "🗑️ Formation supprimée.";
+}
 }
 
 // 🆕 Filtrage selon le rôle
